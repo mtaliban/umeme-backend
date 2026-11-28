@@ -115,9 +115,15 @@ jobs:
             printf 'CLAUDE_API_KEY=%s\n' "$CLAUDE_API_KEY" >> deploy/.env
             printf 'SIGNATURE_NAME=%s\n' "${SIGNATURE_NAME:-Ummu Ayman}" >> deploy/.env
 
-            # Ondoa images zisizotumika kwanza — EC2 ndogo hujaa images za zamani
-            # na pull hufeli kwa "no space left on device".
-            sudo docker image prune -af --filter "until=1h" || true
+            # Ondoa images/build cache zisizotumika kwanza — EC2 ndogo hujaa images
+            # za zamani na pull hufeli kwa "no space left on device".
+            # HAIGUSI volume ya mongo (data inabaki).
+            echo "::notice title=Disk (kabla)::$(df -h / | tail -1 | tr -s ' ')"
+            sudo docker image prune -af || true
+            sudo docker builder prune -af || true
+            sudo docker container prune -f || true
+            sudo docker system prune -f || true
+            echo "::notice title=Docker (kabla)::$(sudo docker system df 2>&1 | tr '\n' ' ' | tr -s ' ' | tail -c 320)"
 
             # Pull new image and restart backend + caddy.
             echo "::notice title=Image::ghcr.io/$GH_OWNER/umeme-backend:$IMAGE_TAG"
@@ -179,7 +185,13 @@ jobs:
               echo "Hakuna app.seed — seed imerukwa"
             fi
 
-            sudo docker system prune -f --filter "until=24h"
+            # Usafishaji wa mwisho (baada ya image mpya kutumika).
+            sudo docker image prune -af || true
+            sudo docker builder prune -af || true
+            sudo docker system prune -f || true
+            echo "::notice title=Disk (baada)::$(df -h / | tail -1 | tr -s ' ')"
+            echo "::notice title=Docker (baada)::$(sudo docker system df 2>&1 | tr '\n' ' ' | tr -s ' ' | tail -c 320)"
+            echo "::notice title=Volume::$(sudo docker volume ls 2>&1 | tr '\n' ' ' | tail -c 200)"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_ACTOR: ${{ github.actor }}
