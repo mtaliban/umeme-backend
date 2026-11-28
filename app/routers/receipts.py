@@ -280,7 +280,7 @@ async def _persist(sid, customer, items, day, session=None, client_id=None) -> d
         raise HTTPException(500, "Imeshindikana kuhifadhi risiti")
 
 
-@router.post("/receipts", status_code=201)
+@router.post("/receipts")
 async def create_receipt(body: ReceiptIn, request: Request, sid=Depends(current_shop_id)):
     if not body.items:
         raise HTTPException(422, "Weka bidhaa angalau moja")

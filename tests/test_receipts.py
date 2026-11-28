@@ -125,7 +125,7 @@ async def test_create_receipt_contract(client, headers):
             {"variant_id": kofia, "qty": 1, "price": 22000, "discount": 0},
         ],
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     receipt = res.json()
 
     assert set(receipt) == {
@@ -197,7 +197,7 @@ async def test_qty_beyond_stock_is_clamped(client, headers):
     res = await received(
         client, headers, DAY, [{"variant_id": abaya, "qty": 7, "price": 11000, "discount": 0}]
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     assert res.json()["paid"] == 77000
     assert await qty_of(abaya) == 0
 
@@ -247,7 +247,7 @@ async def test_off_stock_item_requires_buying(client, headers):
             }
         ],
     )
-    assert ok.status_code == 201, ok.text
+    assert ok.status_code == 200, ok.text
     assert ok.json()["items"][0]["amount"] == 5000
     assert await db.products.count_documents({}) == 0
 
@@ -258,7 +258,7 @@ async def test_numbers_increment_and_order(client, headers):
         res = await received(
             client, headers, DAY, [{"variant_id": abaya, "qty": 1, "price": 11000, "discount": 0}]
         )
-        assert res.status_code == 201, res.text
+        assert res.status_code == 200, res.text
 
     data = (await client.get("/receipts", params={"date": DAY}, headers=headers)).json()
     assert [r["number"] for r in data["receipts"]] == ["0003", "0002", "0001"]
@@ -293,7 +293,7 @@ async def test_empty_customer_shows_mteja(client, headers):
         },
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     assert res.json()["customer"] == {
         "name": "",
         "phone": "",
@@ -319,7 +319,7 @@ async def test_history_search_and_labels(client, headers):
             [{"variant_id": abaya, "qty": 1, "price": 11000, "discount": 0}],
             name=name,
         )
-        assert res.status_code == 201, res.text
+        assert res.status_code == 200, res.text
 
     data = (await client.get("/receipts/history", headers=headers)).json()
     assert [d["date"] for d in data["days"]] == [t.isoformat(), (t - timedelta(days=1)).isoformat(), "2026-11-18"]

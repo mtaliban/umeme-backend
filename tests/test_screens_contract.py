@@ -151,7 +151,7 @@ async def seed_sales(client, headers, variants) -> dict:
         },
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     return res.json()
 
 
@@ -324,7 +324,9 @@ async def test_home_screen_json(client, headers, shop):
     assert home["day"] == DAY2
     assert home["summary"] == SUMMARY_20
     assert len(home["top"]) == 8
-    assert home["top"][0] == {
+    first = dict(home["top"][0])
+    assert isinstance(first.pop("out_of_stock"), bool)
+    assert first == {
         "name": "Kanzu ya Saudia",
         "qty": 10,
         "selling": 15000,
@@ -335,7 +337,15 @@ async def test_home_screen_json(client, headers, shop):
     assert [t["qty"] for t in home["top"]] == [10, 6, 3, 3, 3, 2, 2, 2]
     assert home["expenses"] == [{"name": "Usafiri", "amount": 5000}]
     for item in home["top"]:
-        assert set(item) == {"name", "qty", "selling", "sales", "capital", "profit"}
+        assert set(item) == {
+            "name",
+            "qty",
+            "selling",
+            "sales",
+            "capital",
+            "profit",
+            "out_of_stock",
+        }
 
 
 # ── RIPOTI (P1–P4) ───────────────────────────────────────────────────────────

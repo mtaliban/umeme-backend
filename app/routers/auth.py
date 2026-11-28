@@ -41,7 +41,8 @@ async def login(body: PinIn, request: Request):
     shop = await db.shops.find_one({}, sort=[("created_at", 1)])
     if not shop or not verify_pin(body.pin, shop.get("pin_hash", "")):
         note_attempt(key)
-        raise HTTPException(401, "PIN si sahihi")
+        # SI 401: 401 inamtoa mtumiaji nje ya app. PIN si sahihi = 400.
+        raise HTTPException(400, "PIN si sahihi")
     reset_attempts(key)
     return {"token": create_token(shop["_id"]), "shop": shop_out(shop)}
 

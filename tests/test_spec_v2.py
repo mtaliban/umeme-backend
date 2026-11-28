@@ -343,7 +343,7 @@ async def test_86_receipt_address_category_and_money(client, headers):
         },
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     receipt = res.json()
 
     assert receipt["customer"]["address"] == "Kariakoo, Dar"
@@ -633,7 +633,7 @@ async def test_89_client_id_makes_writes_idempotent(client, headers):
     }
     first_receipt = await client.post("/receipts", json=body, headers=headers)
     second_receipt = await client.post("/receipts", json=body, headers=headers)
-    assert first_receipt.status_code == second_receipt.status_code == 201
+    assert first_receipt.status_code == second_receipt.status_code == 200
     assert first_receipt.json()["id"] == second_receipt.json()["id"]
     assert await db.receipts.count_documents({"shop_id": (await db.shops.find_one({}))["_id"]}) == 1
     assert await stock_qty(client, headers, product["id"], vid) == 2  # 5 - 2 (mstari) - 1 (risiti)

@@ -1,5 +1,7 @@
 """Hesabu za siku: muhtasari, vilivyouzwa, mistari ya risiti."""
 
+from collections import defaultdict
+
 from ..db import db
 from ..tz import TZ
 
@@ -172,6 +174,27 @@ async def sold_items_home(sid, day: str) -> list[dict]:
                 "profit": item["revenue"] - item["cost"],
             }
         )
+    # Spec ya Home: kila mstari una `out_of_stock` (stock ya sasa imeisha?).
+    names = [item["name"] for item in out]
+    if names:
+        pool: dict[str, int] = defaultdict(int)
+        patterns = [n.lower() for n in names]
+        async for product in db.products.find(
+            {
+                "shop_id": sid,
+                # name_lc ya data ya zamani inaweza kukosekana — tumia name pia.
+                "$or": [
+                    {"variants.name_lc": {"$in": patterns}},
+                    {"variants.name": {"$in": names}},
+                ],
+            },
+            {"variants.name": 1, "variants.name_lc": 1, "variants.qty": 1},
+        ):
+            for variant in product.get("variants", []):
+                key = str(variant.get("name_lc") or variant.get("name", "")).lower()
+                pool[key] += max(int(variant.get("qty", 0) or 0), 0)
+        for item in out:
+            item["out_of_stock"] = pool.get(item["name"].lower(), 0) <= 0
     out.sort(key=lambda x: (-x["qty"], -x["sales"]))
     return out
 

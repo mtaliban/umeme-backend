@@ -4,7 +4,7 @@ Models hizi ni za NYARAKA pekee: hazitumiki kwenye runtime, kwa hiyo hazibadilis
 majibu yoyote. Zinaonyesha fields kamili ambazo app inasoma, ili /docs isiwe tupu.
 """
 
-from pydantic import BaseModel
+from pydantic import BaseModel, RootModel
 
 # ── Mzunguko wa siku ──────────────────────────────────────────────────────────
 
@@ -72,6 +72,35 @@ class CalendarOut(BaseModel):
     days: list[str]
     has_prev: bool
     has_next: bool
+
+
+class HistoryDay(BaseModel):
+    date: str
+    label: str
+    sales: int
+    items: int
+    capital: int
+    expenses: int
+    product_profit: int
+    net: int
+    saved: bool
+    saved_at: str | None = None
+
+
+class HistoryMonth(BaseModel):
+    label: str
+    month: str
+    year: int
+    month_no: int
+    sales: int
+    expenses: int
+    net: int
+    days: list[HistoryDay]
+
+
+class HistoryOut(BaseModel):
+    months: list[HistoryMonth]
+    next_before: str | None = None
 
 
 # ── Ripoti ────────────────────────────────────────────────────────────────────
@@ -302,6 +331,7 @@ class HomeTopRow(BaseModel):
     sales: int
     capital: int
     profit: int
+    out_of_stock: bool
 
 
 class HomeOut(BaseModel):
@@ -319,6 +349,33 @@ class MeOut(BaseModel):
     signature_name: str
 
 
+class ShopOut(BaseModel):
+    id: str
+    name: str
+    phone: str
+    email: str
+
+
+class LoginOut(BaseModel):
+    token: str
+    shop: ShopOut
+
+
+class SearchVariant(BaseModel):
+    id: str
+    variant_id: str
+    product_id: str
+    product_name: str
+    name: str
+    qty: int
+    buying: int
+    selling: int
+
+
+class SearchVariantList(RootModel[list[SearchVariant]]):
+    """GET /products/search-list — orodha tambarare ya aina zote."""
+
+
 class OkOut(BaseModel):
     ok: bool
 
@@ -328,6 +385,9 @@ class OkOut(BaseModel):
 MODELS: dict[str, type[BaseModel]] = {
     "DaySheet": DaySheet,
     "CalendarOut": CalendarOut,
+    "HistoryOut": HistoryOut,
+    "LoginOut": LoginOut,
+    "SearchVariantList": SearchVariantList,
     "DayReport": DayReport,
     "WeekReport": WeekReport,
     "MonthReport": MonthReport,
@@ -357,24 +417,27 @@ DAY_SHEET_WRITES = {
 RESPONSES: dict[tuple[str, str], str] = {
     ("get", "/daily/{date}"): "DaySheet",
     ("get", "/daily/calendar"): "CalendarOut",
+    ("get", "/daily/history"): "HistoryOut",
+    ("get", "/products/search-list"): "SearchVariantList",
     ("get", "/reports/day/{date}"): "DayReport",
     ("get", "/reports/week"): "WeekReport",
     ("get", "/reports/month"): "MonthReport",
     ("get", "/reports/year"): "MonthReport",
     ("post", "/receipts"): "Receipt",
     ("get", "/receipts/{receipt_id}"): "Receipt",
-    ("post", "/receipts/{receipt_id}/cancel"): "Receipt",
+    ("post", "/receipts/{receipt_id}/cancel"): "OkOut",
     ("get", "/receipts"): "ReceiptListOut",
     ("get", "/receipts/history"): "ReceiptHistoryOut",
     ("get", "/stock"): "StockOut",
     ("delete", "/stock/products/{product_id}"): "StockOut",
+    ("post", "/stock/products"): "ProductDetail",
     ("get", "/stock/products/{product_id}"): "ProductDetail",
     ("patch", "/stock/variants/{variant_id}"): "ProductDetail",
     ("delete", "/stock/variants/{variant_id}"): "ProductDetail",
     ("get", "/home"): "HomeOut",
     ("get", "/me"): "MeOut",
     ("get", "/health"): "OkOut",
-    ("post", "/auth/pin"): "OkOut",
+    ("post", "/auth/pin"): "LoginOut",
     ("put", "/auth/pin"): "OkOut",
 }
 RESPONSES.update({(method, path): "DaySheet" for method, path in DAY_SHEET_WRITES})

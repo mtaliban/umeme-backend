@@ -96,7 +96,7 @@ async def test_17_receipt_customer_location(client, headers):
 
     # 1. Bila location → 201, huhifadhiwa "" (sio None, sio 422)
     res = await client.post("/receipts", json=receipt_body(vid), headers=headers)
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     first = res.json()
     assert first["customer"] == {
         "name": "",
@@ -116,7 +116,7 @@ async def test_17_receipt_customer_location(client, headers):
         json=receipt_body(vid, customer={"name": "Said Hamad", "location": "  Kariakoo, Dar  "}),
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     second = res.json()
     assert second["customer"]["location"] == "Kariakoo, Dar"
 
@@ -126,7 +126,7 @@ async def test_17_receipt_customer_location(client, headers):
         json=receipt_body(vid, customer={"name": "Neema Ally", "location": long_location}),
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     assert res.json()["customer"]["location"] == "M" * 120
 
     # 3. GET /receipts?date= inarudisha location ile ile
@@ -230,7 +230,7 @@ async def test_18_daily_line_buying_snapshot(client, headers):
         },
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     data = (await client.get(f"/daily/{day}", headers=headers)).json()
     assert all("buying" in line for line in data["lines"])
     assert all("buying" in line for line in data["receipt_lines"])

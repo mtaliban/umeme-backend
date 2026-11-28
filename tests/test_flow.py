@@ -104,11 +104,11 @@ async def test_pin_login_and_rate_limit(client):
     assert no_token.json()["detail"] == "Ingia tena"
 
     bad = await client.post("/auth/pin", json={"pin": "9999"})
-    assert bad.status_code == 401
+    assert bad.status_code == 400
     assert bad.json()["detail"] == "PIN si sahihi"
 
     for _ in range(4):
-        assert (await client.post("/auth/pin", json={"pin": "9999"})).status_code == 401
+        assert (await client.post("/auth/pin", json={"pin": "9999"})).status_code == 400
 
     blocked = await client.post("/auth/pin", json={"pin": "1234"})
     assert blocked.status_code == 429
@@ -171,7 +171,7 @@ async def test_receipt_number_totals_and_stock(client, headers):
         },
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     receipt = res.json()
     assert receipt["number"] == "0001"
     assert receipt["gross"] == 152000
@@ -195,7 +195,7 @@ async def test_receipt_with_short_stock_takes_what_exists(client, headers):
         },
         headers=headers,
     )
-    assert res.status_code == 201, res.text
+    assert res.status_code == 200, res.text
     from bson import ObjectId
 
     item = res.json()["items"][0]
@@ -428,6 +428,7 @@ async def test_add_variant_converts_single_variant_product(client, headers):
         json={"name": "Udi nyeupe", "qty": 3, "buying": 12000, "selling": 18000},
         headers=headers,
     )
+    # Njia ya zamani (/products/{id}/variants) haijabadilishwa — inabaki 201.
     assert res.status_code == 201, res.text
     listed = (await client.get("/products", headers=headers)).json()
     udi = next(p for p in listed if p["id"] == product["id"])
