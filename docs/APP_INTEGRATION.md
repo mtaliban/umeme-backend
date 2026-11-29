@@ -1,97 +1,131 @@
-# Maelekezo kwa mtengenezaji wa app — mauzo, risiti na home (tarehe)
+# Maelekezo kwa mtengenezaji wa app — kuona tarehe ya nyuma, ku-update na kufuta mauzo
 
-Hati hii inaeleza jinsi ya kuunganisha kwenye **app** API zilizoongezwa kwenye backend ya UMMU AYMAN OUTFITS.
+Hati hii inaeleza kila kazi kwa mpangilio: **mtumiaji afanye nini kwenye simu**, **API gani ipigwe**, **mfano wa ombi**, na **jibu**.
 
-> **Muhimu:** Backend (FastAPI) iko tayari na iko live. Hakuna kazi ya backend iliyobaki. Kazi iliyobaki ni ya app: vitufe, date picker, na kuita API hizi.
+> **Muhimu:** Backend (FastAPI) iko tayari na iko live. Hakuna kazi ya backend iliyobaki. Kazi iliyobaki ni ya app: vitufe, date picker na kuita API.
 
 ---
 
-## 0. Msingi
+## 0. Msingi (kila ombi linahitaji hii)
 
 - **Base URL:** `http://13.60.24.131` (hakuna `/api` mwanzoni)
 - **Kuingia:** `POST /auth/pin` na `{"pin": "1234"}` → `{"token": "...", "shop": {...}}`
 - **Kila ombi lingine:** header `Authorization: Bearer <token>`
 - **Tarehe:** `YYYY-MM-DD` (mfano `2026-11-20`)
 - **Pesa:** integers za TZS (hakuna desimali, hakuna `TSh` ndani ya JSON)
-- **Makosa:** kila kosa ni `{"detail": "<Kiswahili>"}` — onyesha `detail` kwa mtumiaji moja kwa moja
+- **Makosa:** `{"detail": "<Kiswahili>"}` — onyesha `detail` kwa mtumiaji kama ilivyo
 
-Nyongeza za karibuni (zote ziko live):
-
-| Njia | Kazi |
-|---|---|
-| `GET /home?date=YYYY-MM-DD` | Home kuonyesha mauzo ya tarehe yoyote |
-| `PATCH /receipts/{id}/items/{item_id}` | Ku-update bidhaa iliyoandikwa kwenye risiti |
-| `DELETE /receipts/{id}/items/{item_id}` | Kufuta bidhaa moja kwenye risiti (stock inarudi) |
-| `PATCH /receipts/{id}` | Kubadilisha mteja na/au tarehe ya risiti |
-| `DELETE /receipts/{id}` | Kufuta risiti yote (stock inarudi) |
+```bash
+TOKEN=$(curl -s -X POST http://13.60.24.131/auth/pin \
+  -H 'Content-Type: application/json' -d '{"pin":"1234"}' \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+```
 
 ---
 
-## 1. Ukurasa wa Home: kuswitch tarehe
+# KAZI 1: Kuona mauzo ya tarehe fulani ya nyuma
 
-Lengo: home page iwe na kitufe cha tarehe, kama ukurasa wa mauzo.
+### Mtumiaji afanye nini kwenye simu
+1. Kwenye **Home**: abonyeze kitufe cha tarehe kilicho juu → date picker/fungua kalenda → achague tarehe (mfano `20 Nov 2026`).
+2. Kwenye **Mauzo**: vivyo hivyo — kitufe cha tarehe kinabadilisha orodha ya siku hiyo.
 
-### Hatua
+### API
+| Njia | Kazi |
+|---|---|
+| `GET /daily/calendar` au `GET /daily/calendar?month=2026-10` | Siku zenye data (kuonyesha alama kwenye kalenda) |
+| `GET /home?date=2026-11-20` | Home ya tarehe hiyo (mauzo, faida, matumizi, bidhaa zinazouzwa) |
+| `GET /receipts?date=2026-11-20` | Risiti (mauzo) zote za tarehe hiyo |
+| `GET /receipts/history?before=2026-11-20` | Historia kwa siku (kurasa) |
+| `GET /reports/day/2026-11-20` | Ripoti ya siku hiyo |
 
-1. **Chombo cha tarehe (calendar):** `GET /daily/calendar` (mwezi wa sasa) au `GET /daily/calendar?month=2026-10`.
-   Jibu: `{"month","label","today","days":["2026-11-20", ...],"has_prev","has_next"}`.
-   `days` ni siku zenye data tu — ndizo zinazofaa kuonyeshwa kama alama kwenye kalenda.
-2. **Mtumiaji abonyeze siku:** badilisha `GET /home` kuwa `GET /home?date=2026-11-20`.
-3. **Onyesha jibu:** `summary`, `top`, `expenses` kama kawaida. Tarehe inayoonyeshwa ni `day` (au `date`, ni sawa), na `today` ni leo — tumia kwa kitufe cha "Leo".
-4. **Kitufe "Leo":** `GET /home?date=<today>` au `GET /home` bila `date`.
-5. **Siku isiyo na mauzo:** API inarudisha sifuri na orodha tupu (si kosa). Onyesha ujumbe "Hakuna mauzo tarehe hii", sio screen tupu.
+`/home` bila `date` = siku ya mwisho yenye data (tabia ya zamani haijabadilika).
 
-### Mfano wa jibu
+### Mfano: Home ya tarehe ya nyuma
+
+```http
+GET /home?date=2026-11-20
+Authorization: Bearer <TOKEN>
+```
 
 ```json
 {
   "day": "2026-11-20",
   "date": "2026-11-20",
   "today": "2026-11-29",
-  "summary": {
-    "sales": 185000,
-    "capital": 150000,
-    "expenses": 5000,
-    "product_profit": 35000,
-    "net": 30000
-  },
+  "summary": { "sales": 185000, "capital": 150000, "expenses": 5000, "product_profit": 35000, "net": 30000 },
   "top": [
-    {
-      "name": "Alfurqan Kanzu",
-      "qty": 3,
-      "selling": 61666,
-      "sales": 185000,
-      "capital": 150000,
-      "profit": 35000,
-      "out_of_stock": false
-    }
+    { "name": "Alfurqan Kanzu", "qty": 3, "selling": 61666, "sales": 185000, "capital": 150000, "profit": 35000, "out_of_stock": false }
   ],
   "expenses": [{ "name": "Usafiri", "amount": 5000 }]
 }
 ```
 
-**Kumbuka:** `summary` ni `null` tu kama duka halina data yoyote **na** hukutuma `date`. Ukitumia `?date=`, `summary` ipo kila wakati (inaweza kuwa sifuri zote).
+`day`/`date` = tarehe inayoonyeshwa; `today` = leo (tumia kwa kitufe "Leo"). Siku isiyo na mauzo inarudisha sifuri na `top`/`expenses` tupu — onyesha "Hakuna mauzo tarehe hii", sio screen tupu.
+
+### Mfano: Mauzo (risiti) za tarehe hiyo
+
+```http
+GET /receipts?date=2026-11-20
+Authorization: Bearer <TOKEN>
+```
+
+```json
+{
+  "date": "2026-11-20",
+  "receipts": [
+    {
+      "id": "6b0c2a2890f1aeef457280df",
+      "number": "0001",
+      "date": "2026-11-20",
+      "customer": "Said Hamad",
+      "time": "14:32",
+      "total_qty": 2,
+      "gross": 130000,
+      "discount": 10000,
+      "paid": 120000,
+      "location": "Mwanza",
+      "shop": { "name": "UMMU AYMAN OUTFITS", "phone": "0621 340 044", "email": "", "signature_name": "Ummu Ayman" }
+    }
+  ],
+  "count": 1,
+  "total": 120000,
+  "next_number": "0002"
+}
+```
+
+`id` ya risiti ndiyo unayotumia kwa ku-update au kufuta (Kazi 2 na 3).
+
+### Mfano: Historia kwa siku
+
+```http
+GET /receipts/history?before=2026-11-20&limit=50
+```
+
+```json
+{
+  "days": [
+    {
+      "date": "2026-11-20",
+      "label": "ALHAMISI 20 NOV",
+      "total": 120000,
+      "receipts": [
+        { "id": "6b0c2a2890f1aeef457280df", "number": "0001", "date": "2026-11-20", "customer": "Said Hamad", "time": "14:32", "total_qty": 2, "gross": 130000, "discount": 10000, "paid": 120000 }
+      ]
+    }
+  ],
+  "next_before": null
+}
+```
+
+`label` inaweza kuwa "LEO · ...", "JANA · ..." au jina la siku. `next_before` ikiwa na tarehe, tumia kama `before` kupata ukurasa unaofuata. Kutafuta: `?q=said` (jina) au `?q=0001` (namba).
 
 ---
 
-## 2. Kuona mauzo ya tarehe za nyuma
+# KAZI 2: Ku-update mauzo
 
-Hakuna kizuizi cha tarehe kwa mauzo ya nyuma.
+Kuna vitu vitatu vinavyoweza kubadilishwa: **bidhaa ndani ya risiti**, **mteja**, na **tarehe ya risiti**. Vyote vinarudisha **risiti kamili mpya** — tumia jibu hilo moja kwa moja kwenye UI, usifanye `GET` tena.
 
-- Mauzo ya siku moja: `GET /receipts?date=2026-11-20`
-- Orodha ya siku zote (historia): `GET /receipts/history?before=2026-11-20&limit=50`
-- Kutafuta risiti: `GET /receipts/history?q=said` (jina) au `?q=0001` (namba)
-- Ripoti: `GET /reports/day/2026-11-20`, `GET /reports/week?date=2026-11-20`, `GET /reports/month?date=2026-11-20`
-
-Kila jibu lina `id` (ObjectId ya risiti) — hiyo ndiyo unayotumia kwenye njia zote za chini.
-
----
-
-## 3. Risiti moja: ku-update na kufuta bidhaa
-
-### 3.0 Kupata `item_id`
-
-`GET /receipts/{receipt_id}` inarudisha:
+Kabla ya ku-update, app inahitaji `GET /receipts/{receipt_id}` kupata `items[].id`:
 
 ```json
 {
@@ -107,93 +141,156 @@ Kila jibu lina `id` (ObjectId ya risiti) — hiyo ndiyo unayotumia kwenye njia z
   "gross": 130000,
   "discount": 10000,
   "paid": 120000,
-  "shop": { "name": "UMMU AYMAN OUTFITS", "phone": "0621 340 044", "email": "...", "signature_name": "Ummu Ayman" }
+  "shop": { "name": "UMMU AYMAN OUTFITS", "phone": "0621 340 044", "email": "", "signature_name": "Ummu Ayman" }
 }
 ```
 
-`items[].id` ni kitambulisho cha bidhaa hiyo kwenye risiti. Kwa risiti za zamani ambazo hazina `id` halisi, API inarudisha namba ya nafasi (`"0"`, `"1"`, ...) — zote zinakubalika kwenye `{item_id}`.
+`items[].id` ni kitambulisho cha bidhaa hiyo kwenye risiti. Kwa risiti za zamani, API inarudisha namba ya nafasi (`"0"`, `"1"`, ...) — zote zinakubalika.
 
-### 3.1 Ku-update bidhaa (qty, bei, punguzo, jina)
+## 2.1 Ku-update bidhaa (idadi, bei, punguzo, jina)
 
-```
-PATCH /receipts/{receipt_id}/items/{item_id}
+**Mtumiaji:** fungua risiti → bonyeza bidhaa → "Hariri" → badilisha idadi/bei/punguzo → "Hifadhi".
+
+```http
+PATCH /receipts/6b0c2a2890f1aeef457280df/items/6b0c2a2890f1aeef457280d1
+Authorization: Bearer <TOKEN>
+Content-Type: application/json
+
 {"qty": 3, "price": 60000, "discount": 5000}
 ```
 
 - Tuma fields unazotaka tu: `qty`, `price`, `discount`, `buying`, `name`. Zisizotumwa zinabaki kama zilivyo.
-- Jibu ni **risiti kamili mpya** (muundo ule ule wa `GET /receipts/{id}`) — tumia jibu hilo moja kwa moja kwenye UI, usifanye `GET` tena.
-- Stock inabadilika yenyewe: `qty` ikiongezeka stock inatolewa, ikipungua stock inarudishwa.
-- Jumla (`gross`, `discount`, `paid`) na faida zinahesabiwa upya na server.
+- **Jibu (200):** risiti kamili mpya yenye jumla mpya:
 
-### 3.2 Kufuta bidhaa moja
-
+```json
+{
+  "id": "6b0c2a2890f1aeef457280df",
+  "number": "0001",
+  "date": "2026-11-20",
+  "items": [
+    { "id": "6b0c2a2890f1aeef457280d1", "name": "Alfurqan Kanzu", "category": "Kanzu", "qty": 3, "price": 60000, "discount": 5000, "amount": 165000 }
+  ],
+  "total_qty": 3,
+  "gross": 180000,
+  "discount": 15000,
+  "paid": 165000
+}
 ```
-DELETE /receipts/{receipt_id}/items/{item_id}
-```
 
-- Jibu: risiti iliyobaki (muundo ule ule), yenye jumla mpya.
-- Stock ya bidhaa hiyo inarudi kwenye stock.
-- Ukibakiza bidhaa moja tu, API inakataa kwa **400 "Bidhaa ya mwisho — futa risiti yote"**. Onyesha dialog: "Unataka kufuta risiti yote?" → tumia `DELETE /receipts/{id}`.
+- Stock inabadilika yenyewe: idadi ikiongezeka stock inatolewa (kadri inavyopatikana), ikipungua stock inarudishwa.
 
-### 3.3 Kubadilisha mteja au tarehe ya risiti
+## 2.2 Kubadilisha mteja
 
-```
-PATCH /receipts/{receipt_id}
+**Mtumiaji:** fungua risiti → "Hariri taarifa" → badilisha jina/simu/anwani → "Hifadhi".
+
+```http
+PATCH /receipts/6b0c2a2890f1aeef457280df
+Authorization: Bearer <TOKEN>
+Content-Type: application/json
+
 {"customer": {"name": "Amina Hassan", "phone": "0755 111 222", "address": "Mwanza"}}
 ```
 
-Au kuihamisha tarehe (mfano risiti iliyowekwa siku isiyo sahihi):
+Jibu: risiti kamili mpya (200).
 
-```
-PATCH /receipts/{receipt_id}
+## 2.3 Kuihamisha risiti kwenda tarehe nyingine
+
+**Mtumiaji:** fungua risiti → "Hariri tarehe" → achague tarehe ya nyuma → "Hifadhi".
+
+```http
+PATCH /receipts/6b0c2a2890f1aeef457280df
+Authorization: Bearer <TOKEN>
+Content-Type: application/json
+
 {"date": "2026-11-18"}
 ```
 
-- Unaweza kuchanganya zote kwenye ombi moja.
-- Tarehe ya siku ijayo inakataliwa (400 "Huwezi kuandika siku ijayo").
-- Jibu: risiti kamili mpya.
-
-### 3.4 Kufuta risiti yote
-
-```
-DELETE /receipts/{receipt_id}
-```
-
-- Jibu: `{"ok": true}`
-- Risiti inawekwa `cancelled` (haiondolewi kwenye database kwa ajili ya hesabu), inatoweka kwenye `/home`, `/receipts`, `/receipts/history`, `/daily/{date}` na ripoti zote, na stock ya bidhaa zake inarudi.
-- Kuirudia → 400 "Risiti imekwisha kufutwa".
+- Unaweza kuchanganya mteja na tarehe kwenye ombi moja.
+- Tarehe ya siku ijayo → **400 "Huwezi kuandika siku ijayo"** (zuia kwenye date picker).
+- Jibu: risiti kamili mpya (200).
 
 ---
 
-## 4. Makosa: nini cha kuonyesha
+# KAZI 3: Kufuta mauzo
+
+Kuna vitu viwili: **kufuta bidhaa moja** ndani ya risiti, na **kufuta mauzo/risiti yote**.
+
+## 3.1 Kufuta bidhaa moja kwenye risiti
+
+**Mtumiaji:** fungua risiti → swipe/bonyeza bidhaa → "Futa bidhaa" → thibitisha.
+
+```http
+DELETE /receipts/6b0c2a2890f1aeef457280df/items/6b0c2a2890f1aeef457280d1
+Authorization: Bearer <TOKEN>
+```
+
+- **Jibu (200):** risiti iliyobaki, yenye jumla mpya:
+
+```json
+{
+  "id": "6b0c2a2890f1aeef457280df",
+  "number": "0001",
+  "date": "2026-11-20",
+  "items": [
+    { "id": "6b0c2a2890f1aeef457280d2", "name": "Abaya", "category": "Abaya", "qty": 1, "price": 85000, "discount": 0, "amount": 85000 }
+  ],
+  "total_qty": 1,
+  "gross": 85000,
+  "discount": 0,
+  "paid": 85000
+}
+```
+
+- Stock ya bidhaa iliyofutwa inarudi kwenye stock.
+- Ukibakiza bidhaa **moja tu**, API inakataa: **400 "Bidhaa ya mwisho — futa risiti yote"**. Onyesha dialog "Unataka kufuta mauzo yote?" → tumia 3.2.
+
+## 3.2 Kufuta mauzo (risiti) yote
+
+**Mtumiaji:** fungua risiti → menyu (⋮) → "Futa mauzo" → thibitisha.
+
+```http
+DELETE /receipts/6b0c2a2890f1aeef457280df
+Authorization: Bearer <TOKEN>
+```
+
+**Jibu (200):**
+
+```json
+{"ok": true}
+```
+
+Kinachotokea:
+- Risiti inawekwa `cancelled` (haiondolewi kwenye database kwa hesabu) na **inatoweka** kwenye `/receipts`, `/receipts/history`, `/home`, `/daily/{date}` na ripoti zote.
+- Stock ya bidhaa zote za risiti hiyo inarudi.
+- Kuirudia → **400 "Risiti imekwisha kufutwa"**.
+- Njia ya zamani `POST /receipts/{id}/cancel` inafanya kitu kile kile.
+
+---
+
+# 4. Makosa: nini cha kuonyesha
 
 | Status | `detail` | App ifanye nini |
 |---|---|---|
 | 401 | "Ingia tena" | Mpeleke mtumiaji kwenye screen ya PIN |
-| 400 | "Risiti imekwisha kufutwa" | Fanya refresh ya orodha; risiti haipo tena |
-| 400 | "Bidhaa ya mwisho — futa risiti yote" | Dialog ya kufuta risiti yote |
+| 400 | "Risiti imekwisha kufutwa" | Refresh ya orodha; risiti haipo tena |
+| 400 | "Bidhaa ya mwisho — futa risiti yote" | Dialog ya kufuta mauzo yote |
 | 400 | "Huwezi kuandika siku ijayo" | Zuia tarehe za baadaye kwenye date picker |
-| 404 | "Risiti haipo" / "Bidhaa haipo kwenye risiti" | Refresh; bidhaa/risiti imefutwa mahali pengine |
+| 404 | "Risiti haipo" / "Bidhaa haipo kwenye risiti" / "Haipo" | Refresh; kitu kimeshafutwa |
 | 422 | "Jaza idadi", "Jaza bei", "Punguzo ni kubwa kuliko bei", "Tarehe si sahihi" | Onyesha `detail` chini ya field husika |
 
-Kanuni: **kila wakati onyesha `detail` kama ilivyo** — tayari ni Kiswahili kilichoeleweka.
+Kanuni: **onyesha `detail` kama ilivyo** — tayari ni Kiswahili kilichoeleweka.
 
 ---
 
-## 5. Nini backend inafanya (usirudie kwenye app)
+# 5. Nini server inafanya (usirudie kwenye app)
 
-Ili kuepuka hesabu mbili zinazogongana:
-
-- Jumla za risiti (`gross`, `discount`, `paid`, `total_qty`), faida, capital, stock, movements na ripoti — **zote zinahesabiwa server-side**.
-- Baada ya ku-edit au kufuta bidhaa, app haipaswi kuhesabu upya: isome jibu la API.
-- Hakuna kizuizi cha tarehe kwa ku-edit/kufuta: risiti ya mwezi uliopita au ya mwaka jana inaweza kubadilishwa.
-- Risiti iliyofutwa haionekani kwenye orodha yoyote, lakini ipo kwenye database kwa hesabu (usiionyeshe kama ilifutwa kabisa kwenye ripoti za zamani).
+- Jumla (`gross`, `discount`, `paid`, `total_qty`), faida, capital, stock, movements na ripoti — **zote zinahesabiwa server-side**.
+- Baada ya ku-update au kufuta, app isome jibu la API; isihesabu upya mwenyewe.
+- Hakuna kizuizi cha tarehe kwa ku-update/kufuta: risiti ya mwezi uliopita au ya mwaka jana inaweza kubadilishwa.
 
 ---
 
-## 6. Mfano wa code (kama app ni Flutter/Dart)
-
-Kanuni ni zile zile kwa lugha yoyote: `PATCH`/`DELETE` + header ya token + body ya JSON.
+# 6. Mfano wa code (Flutter/Dart)
 
 ```dart
 import 'dart:convert';
@@ -227,67 +324,63 @@ Future<Map<String, dynamic>> call(
   return data;
 }
 
+// KAZI 1: mauzo ya tarehe yoyote
 Future<Map<String, dynamic>> homeForDate(String token, String date) =>
     call('GET', '/home?date=$date', token);
 
-Future<Map<String, dynamic>> editItem(
-  String token,
-  String receiptId,
-  String itemId,
-  Map<String, dynamic> changes,
-) =>
+Future<Map<String, dynamic>> receiptsForDate(String token, String date) =>
+    call('GET', '/receipts?date=$date', token);
+
+// KAZI 2: ku-update
+Future<Map<String, dynamic>> editItem(String token, String receiptId,
+        String itemId, Map<String, dynamic> changes) =>
     call('PATCH', '/receipts/$receiptId/items/$itemId', token, changes);
 
-Future<Map<String, dynamic>> deleteItem(
-  String token,
-  String receiptId,
-  String itemId,
-) =>
-    call('DELETE', '/receipts/$receiptId/items/$itemId', token);
-
 Future<Map<String, dynamic>> patchReceipt(
-  String token,
-  String receiptId,
-  Map<String, dynamic> changes,
-) =>
+        String token, String receiptId, Map<String, dynamic> changes) =>
     call('PATCH', '/receipts/$receiptId', token, changes);
+
+// KAZI 3: kufuta
+Future<Map<String, dynamic>> deleteItem(
+        String token, String receiptId, String itemId) =>
+    call('DELETE', '/receipts/$receiptId/items/$itemId', token);
 
 Future<Map<String, dynamic>> deleteReceipt(String token, String receiptId) =>
     call('DELETE', '/receipts/$receiptId', token);
 ```
 
-### Mfano wa kuita kwa `curl` (kujaribu kabla ya kuandika UI)
+### curl za majaribio
 
 ```bash
-TOKEN=$(curl -s -X POST http://13.60.24.131/auth/pin \
-  -H 'Content-Type: application/json' -d '{"pin":"1234"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
-
-# Home ya tarehe ya nyuma
+# KAZI 1
 curl -s "http://13.60.24.131/home?date=2026-11-20" -H "Authorization: Bearer $TOKEN"
+curl -s "http://13.60.24.131/receipts?date=2026-11-20" -H "Authorization: Bearer $TOKEN"
 
-# Badilisha bidhaa kwenye risiti
+# KAZI 2
 curl -s -X PATCH "http://13.60.24.131/receipts/<RECEIPT_ID>/items/<ITEM_ID>" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"qty":3,"price":60000}'
+curl -s -X PATCH "http://13.60.24.131/receipts/<RECEIPT_ID>" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"date":"2026-11-18"}'
 
-# Futa bidhaa moja
+# KAZI 3
 curl -s -X DELETE "http://13.60.24.131/receipts/<RECEIPT_ID>/items/<ITEM_ID>" \
   -H "Authorization: Bearer $TOKEN"
-
-# Futa risiti yote
-curl -s -X DELETE "http://13.60.24.131/receipts/<RECEIPT_ID>" -H "Authorization: Bearer $TOKEN"
+curl -s -X DELETE "http://13.60.24.131/receipts/<RECEIPT_ID>" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ---
 
-## 7. Checklist ya mtengenezaji wa app
+# 7. Checklist ya mtengenezaji wa app
 
-- [ ] Home ina kitufe cha tarehe + "Leo", inaita `/home?date=`
-- [ ] Home inasoma `day`/`date`/`today` na inaonyesha "Hakuna mauzo tarehe hii" kwa siku tupu
-- [ ] Kila bidhaa kwenye risiti ina kitufe cha **Hariri** na **Futa**
-- [ ] Hariri inatuma `PATCH /receipts/{id}/items/{item_id}` na kuonyesha risiti mpya iliyorudishwa
-- [ ] Futa bidhaa inatuma `DELETE .../items/{item_id}`; risiti inabaki na jumla mpya
-- [ ] Kuna menu ya **"Futa risiti yote"** → `DELETE /receipts/{id}`
-- [ ] Mteja/tarehe ya risiti inaweza kubadilishwa (`PATCH /receipts/{id}`)
+- [ ] Home ina kitufe cha tarehe + "Leo"; inaita `/home?date=`
+- [ ] Ukurasa wa mauzo unaita `/receipts?date=`
+- [ ] Home inasoma `day`/`date`/`today`; siku tupu inaonyesha "Hakuna mauzo tarehe hii"
+- [ ] Kila bidhaa kwenye risiti ina **Hariri** na **Futa**
+- [ ] Hariri inatuma `PATCH .../items/{item_id}` na kuonyesha risiti iliyorudishwa
+- [ ] Kuna "Hariri taarifa" (mteja) na "Hariri tarehe" → `PATCH /receipts/{id}`
+- [ ] Kuna "Futa mauzo" → `DELETE /receipts/{id}`, na orodha ina-refresh
 - [ ] 401 → screen ya PIN; 400/404/422 → onyesha `detail`
-- [ ] Jaribio la mwisho: risiti ya **leo** na risiti ya **tarehe ya nyuma** (edit + futa bidhaa + futa risiti)
+- [ ] Jaribio: risiti ya leo **na** ya tarehe ya nyuma — edit bidhaa, futa bidhaa, futa mauzo yote
