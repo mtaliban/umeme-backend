@@ -429,6 +429,16 @@ async def _cancel(sid, receipt, rid, day, session=None) -> None:
 
 @router.post("/receipts/{receipt_id}/cancel")
 async def cancel_receipt(receipt_id: str, sid=Depends(current_shop_id)):
+    """Kufuta mauzo (risiti) — sawa na kufuta kwenye stock.
+
+    Risiti haiondolewi kabisa kwenye database; inawekwa `status="cancelled"`
+    na `cancelled=true`, kwa hiyo inatoweka kwenye TodayList, History, `/home`
+    na ripoti zote. Stock ya bidhaa zilizokuwa kwenye risiti inarudishwa na
+    movement ya `receipt_cancel` inaandikwa. Rudisha tena → 400
+    "Risiti imekwisha kufutwa"; risiti isiyo ya duka lako au id mbovu → 404.
+
+    Jibu: `{"ok": true}` (200).
+    """
     rid = stock.oid(receipt_id, "Risiti")
     receipt = await db.receipts.find_one({"_id": rid, "shop_id": sid})
     if not receipt:
