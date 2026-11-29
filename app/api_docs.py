@@ -426,6 +426,7 @@ RESPONSES: dict[tuple[str, str], str] = {
     ("post", "/receipts"): "Receipt",
     ("get", "/receipts/{receipt_id}"): "Receipt",
     ("post", "/receipts/{receipt_id}/cancel"): "OkOut",
+    ("delete", "/receipts/{receipt_id}"): "OkOut",
     ("get", "/receipts"): "ReceiptListOut",
     ("get", "/receipts/history"): "ReceiptHistoryOut",
     ("get", "/stock"): "StockOut",

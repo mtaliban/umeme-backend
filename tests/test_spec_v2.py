@@ -676,7 +676,10 @@ async def test_810_report_totals_match(client, headers):
         sum(b["sales"] for b in week["bars"] if b["sales"] is not None)
         == week["summary"]["sales"]
     )
-    assert week["summary"]["expenses"] == 2 * (2000 + 1000 + 500)
+    # Wiki inaanza Jumapili, kwa hiyo "jana" (Jumamosi) inaweza kuwa wiki iliyopita.
+    week_start = current - timedelta(days=(current.weekday() + 1) % 7)
+    in_week = [d for d in (current - timedelta(days=1), current) if d >= week_start]
+    assert week["summary"]["expenses"] == len(in_week) * (2000 + 1000 + 500)
 
     month = (await client.get("/reports/month", headers=headers)).json()
     assert sum(g["amount"] for g in month["expense_groups"]) == month["summary"]["expenses"]

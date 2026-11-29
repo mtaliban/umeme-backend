@@ -339,6 +339,32 @@ async def test_cancel_receipt_returns_stock(client, headers):
     assert (await client.get(f"/reports/day/{today().isoformat()}", headers=headers)).json()["summary"]["sales"] == 0
 
 
+async def test_delete_receipt_returns_stock(client, headers):
+    """DELETE /receipts/{id} — kufuta mauzo kama stock, jibu {"ok": true}."""
+    product, alfurqan, _ = await make_kanzu(client, headers)
+    receipt = (
+        await client.post(
+            "/receipts",
+            json={
+                "customer": {"name": "Said Hamad"},
+                "items": [{"variant_id": alfurqan["id"], "qty": 2, "price": 65000, "discount": 0}],
+            },
+            headers=headers,
+        )
+    ).json()
+    assert await stock_qty(client, headers, product["id"], alfurqan["id"]) == 4
+
+    res = await client.delete(f"/receipts/{receipt['id']}", headers=headers)
+    assert res.status_code == 200 and res.json()["ok"] is True
+    assert await stock_qty(client, headers, product["id"], alfurqan["id"]) == 6
+    assert (await client.get("/receipts", headers=headers)).json()["receipts"] == []
+
+    again = await client.delete(f"/receipts/{receipt['id']}", headers=headers)
+    assert again.status_code == 400 and again.json()["detail"] == "Risiti imekwisha kufutwa"
+    missing = await client.delete("/receipts/507f1f77bcf86cd799439011", headers=headers)
+    assert missing.status_code == 404
+
+
 async def test_week_report(client, headers):
     _, alfurqan, _ = await make_kanzu(client, headers)
     await client.post(

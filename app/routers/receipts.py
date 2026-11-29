@@ -427,18 +427,7 @@ async def _cancel(sid, receipt, rid, day, session=None) -> None:
     )
 
 
-@router.post("/receipts/{receipt_id}/cancel")
-async def cancel_receipt(receipt_id: str, sid=Depends(current_shop_id)):
-    """Kufuta mauzo (risiti) — sawa na kufuta kwenye stock.
-
-    Risiti haiondolewi kabisa kwenye database; inawekwa `status="cancelled"`
-    na `cancelled=true`, kwa hiyo inatoweka kwenye TodayList, History, `/home`
-    na ripoti zote. Stock ya bidhaa zilizokuwa kwenye risiti inarudishwa na
-    movement ya `receipt_cancel` inaandikwa. Rudisha tena → 400
-    "Risiti imekwisha kufutwa"; risiti isiyo ya duka lako au id mbovu → 404.
-
-    Jibu: `{"ok": true}` (200).
-    """
+async def _cancel_and_return(receipt_id: str, sid) -> dict:
     rid = stock.oid(receipt_id, "Risiti")
     receipt = await db.receipts.find_one({"_id": rid, "shop_id": sid})
     if not receipt:
@@ -453,3 +442,29 @@ async def cancel_receipt(receipt_id: str, sid=Depends(current_shop_id)):
     else:
         await _cancel(sid, receipt, rid, day, None)
     return {"ok": True}
+
+
+CANCEL_DOC = """Kufuta mauzo (risiti) — sawa na kufuta kwenye stock.
+
+Risiti haiondolewi kabisa kwenye database; inawekwa `status="cancelled"`
+na `cancelled=true`, kwa hiyo inatoweka kwenye TodayList, History, `/home`
+na ripoti zote. Stock ya bidhaa zilizokuwa kwenye risiti inarudishwa na
+movement ya `receipt_cancel` inaandikwa. Rudisha tena → 400
+"Risiti imekwisha kufutwa"; risiti isiyo ya duka lako au id mbovu → 404.
+
+Jibu: `{"ok": true}` (200).
+"""
+
+
+@router.post("/receipts/{receipt_id}/cancel")
+async def cancel_receipt(receipt_id: str, sid=Depends(current_shop_id)):
+    return await _cancel_and_return(receipt_id, sid)
+
+
+@router.delete("/receipts/{receipt_id}")
+async def delete_receipt(receipt_id: str, sid=Depends(current_shop_id)):
+    return await _cancel_and_return(receipt_id, sid)
+
+
+cancel_receipt.__doc__ = CANCEL_DOC
+delete_receipt.__doc__ = "Kufuta mauzo (risiti) kwa DELETE — sawa kabisa na `POST /receipts/{id}/cancel`.\n\n" + CANCEL_DOC
