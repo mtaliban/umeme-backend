@@ -148,7 +148,10 @@ async def test_create_receipt_contract(client, headers):
     assert receipt["gross"] == 44000
     assert receipt["discount"] == 2000
     assert receipt["paid"] == 42000
-    assert receipt["items"][0] == {
+    item = dict(receipt["items"][0])
+    # `id` = line_id ya bidhaa kwenye risiti — tumia kwa PATCH/DELETE ya bidhaa.
+    assert item.pop("id")
+    assert item == {
         "name": "Abaya nyeusi",
         "category": "Abaya nyeusi",
         "qty": 2,

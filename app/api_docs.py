@@ -215,6 +215,8 @@ class ReceiptCustomer(BaseModel):
 
 
 class ReceiptItem(BaseModel):
+    # `id` = line_id ya bidhaa kwenye risiti (tumia kwa PATCH/DELETE ya bidhaa).
+    id: str
     name: str
     category: str
     qty: int
@@ -335,8 +337,11 @@ class HomeTopRow(BaseModel):
 
 
 class HomeOut(BaseModel):
-    day: str
-    summary: DaySummary
+    day: str | None = None
+    # `date` ni jina la ziada — sawa na `day`; `today` husaidia app kujua leo.
+    date: str | None = None
+    today: str | None = None
+    summary: DaySummary | None = None
     top: list[HomeTopRow]
     expenses: list[ReportExpenseRow]
 
@@ -427,6 +432,9 @@ RESPONSES: dict[tuple[str, str], str] = {
     ("get", "/receipts/{receipt_id}"): "Receipt",
     ("post", "/receipts/{receipt_id}/cancel"): "OkOut",
     ("delete", "/receipts/{receipt_id}"): "OkOut",
+    ("patch", "/receipts/{receipt_id}"): "Receipt",
+    ("patch", "/receipts/{receipt_id}/items/{item_id}"): "Receipt",
+    ("delete", "/receipts/{receipt_id}/items/{item_id}"): "Receipt",
     ("get", "/receipts"): "ReceiptListOut",
     ("get", "/receipts/history"): "ReceiptHistoryOut",
     ("get", "/stock"): "StockOut",

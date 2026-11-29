@@ -11,7 +11,7 @@ from pymongo.errors import DuplicateKeyError
 from ..auth import current_shop_id
 from ..config import settings
 from ..db import db
-from ..schemas import ReceiptIn
+from ..schemas import ReceiptIn, ReceiptItemEdit, ReceiptPatch
 from ..services import notify, stock, tx
 from ..tz import DAY_NAMES, MONTH_SHORT, TZ, local_now, now, parse_day, today
 
@@ -63,12 +63,14 @@ def _shop_public(shop: dict | None) -> dict:
 def receipt_out(receipt: dict, shop: dict | None = None) -> dict:
     """Receipt (C1/C2) — JSON kamili ya UMMU-RISITI."""
     items = []
-    for it in receipt.get("items", []):
+    for index, it in enumerate(receipt.get("items", [])):
         qty = int(it["qty"])
         price = int(it["price"])
         discount = int(it.get("discount", 0) or 0)
         items.append(
             {
+                # Kitambulisho cha mstari — tumia hii kwenye PATCH/DELETE ya bidhaa.
+                "id": str(it.get("line_id") or index),
                 "name": it["name"],
                 # Jina la bidhaa kuu (mfano "Abaya") — liliwekwa wakati wa kuunda.
                 "category": str(it.get("category") or ""),
@@ -213,6 +215,9 @@ async def _persist(sid, customer, items, day, session=None, client_id=None) -> d
                 continue
         if seq_taken:
             await db.shops.update_one({"_id": sid}, {"$inc": {"receipt_seq": -1}})
+
+    for item in items:
+        item.setdefault("line_id", str(ObjectId()))
 
     try:
         for item in items:
@@ -468,3 +473,253 @@ async def delete_receipt(receipt_id: str, sid=Depends(current_shop_id)):
 
 cancel_receipt.__doc__ = CANCEL_DOC
 delete_receipt.__doc__ = "Kufuta mauzo (risiti) kwa DELETE — sawa kabisa na `POST /receipts/{id}/cancel`.\n\n" + CANCEL_DOC
+
+
+# ── Kubadilisha / kufuta bidhaa ndani ya risiti ──────────────────────────────
+
+def _totals(items: list[dict]) -> dict:
+    """Jumla za risiti kutoka mistari yake (baada ya kuongeza/kupunguza bidhaa)."""
+    qty = sum(int(it["qty"]) for it in items)
+    gross = sum(int(it["qty"]) * int(it["price"]) for it in items)
+    discount = sum(int(it["qty"]) * int(it.get("discount", 0) or 0) for it in items)
+    capital = sum(int(it["qty"]) * int(it.get("buying", 0) or 0) for it in items)
+    paid = gross - discount
+    return {
+        "qty": qty,
+        "gross": gross,
+        "discount": discount,
+        "paid": paid,
+        "capital": capital,
+        "profit": paid - capital,
+    }
+
+
+async def _live_receipt(sid, receipt_id: str):
+    """Risiti iliyopo na isiyofutwa — vinginevyo 404 / 400."""
+    rid = stock.oid(receipt_id, "Risiti")
+    receipt = await db.receipts.find_one({"_id": rid, "shop_id": sid})
+    if not receipt:
+        raise HTTPException(404, "Risiti haipo")
+    if receipt.get("status") == "cancelled":
+        raise HTTPException(400, "Risiti imekwisha kufutwa")
+    return rid, receipt
+
+
+def _find_item(receipt: dict, key: str) -> tuple[int, dict]:
+    """Bidhaa kwa `items[].id` yake, au kwa namba ya nafasi (0 = ya kwanza)."""
+    items = receipt.get("items") or []
+    text = str(key)
+    for index, item in enumerate(items):
+        if text and str(item.get("line_id") or "") == text:
+            return index, item
+    if text.isdigit() and int(text) < len(items):
+        return int(text), items[int(text)]
+    raise HTTPException(404, "Bidhaa haipo kwenye risiti")
+
+
+def _taken(item: dict) -> int:
+    """Stock iliyotolewa kwa mstari huu (data ya zamani: qty yote)."""
+    value = item.get("stock_taken")
+    if value is None:
+        return max(0, int(item.get("qty", 0) or 0))
+    return max(0, int(value or 0))
+
+
+EDIT_ITEM_DOC = """Kubadilisha bidhaa moja kwenye risiti iliyoandikwa (kuupdate mauzo).
+
+`{item_id}` ni `id` ya bidhaa hiyo kwenye risiti (`items[].id`), au namba ya
+nafasi yake (`0` = ya kwanza). Tuma fields zozote: `qty`, `price`, `discount`,
+`buying`, `name` — zilizobaki zinabaki kama zilivyo.
+
+- `qty` ikiongezeka: stock inatolewa kadri inavyopatikana (`receipt_edit`).
+- `qty` ikipungua: stock inarudishwa kwenye stock.
+- Jumla za risiti (`gross`, `discount`, `paid`) na faida zinahesabiwa upya.
+- Risiti iliyofutwa → 400 "Risiti imekwisha kufutwa"; id mbovu → 404.
+
+Jibu: risiti kamili (200) — sawa na `GET /receipts/{id}`.
+"""
+
+DELETE_ITEM_DOC = """Kufuta bidhaa moja kwenye risiti (mauzo) na kurudisha stock yake.
+
+`{item_id}` ni `id` ya bidhaa (`items[].id`) au namba ya nafasi (`0`). Stock
+iliyotolewa kwa mstari huo inarudishwa (`receipt_item_delete`) na jumla za
+risiti zinahesabiwa upya. Ukibakiza bidhaa moja tu, tumia
+`DELETE /receipts/{id}` kufuta risiti yote — hapa utapata 400.
+
+Jibu: risiti iliyobaki (200); id mbovu/risiti isiyo yako → 404.
+"""
+
+PATCH_DOC = """Kuhariri taarifa ya risiti (mauzo) — mteja na/au tarehe.
+
+Body: `{"customer": {"name": ..., "phone": ..., "address": ...}}` na/au
+`{"date": "YYYY-MM-DD"}` kuihamisha risiti kwenda tarehe nyingine (siku za
+nyuma; siku ijayo ni 400). Bidhaa hubadilishwa kwa
+`PATCH /receipts/{id}/items/{item_id}`; risiti yote hufutwa kwa
+`DELETE /receipts/{id}`.
+
+Jibu: risiti kamili (200).
+"""
+
+
+@router.patch("/receipts/{receipt_id}/items/{item_id}")
+async def edit_receipt_item(
+    receipt_id: str, item_id: str, body: ReceiptItemEdit, sid=Depends(current_shop_id)
+):
+    rid, receipt = await _live_receipt(sid, receipt_id)
+    index, line = _find_item(receipt, item_id)
+
+    qty = int(body.qty) if body.qty is not None else int(line["qty"])
+    price = int(body.price) if body.price is not None else int(line["price"])
+    discount = (
+        int(body.discount) if body.discount is not None else int(line.get("discount", 0) or 0)
+    )
+    buying = int(body.buying) if body.buying is not None else int(line.get("buying", 0) or 0)
+    name = (body.name or "").strip() or str(line["name"])
+
+    if qty < 1:
+        raise HTTPException(422, "Jaza idadi")
+    if price < 1:
+        raise HTTPException(422, "Jaza bei")
+    if discount < 0 or discount > price:
+        raise HTTPException(422, "Punguzo ni kubwa kuliko bei")
+    if buying < 0:
+        raise HTTPException(422, "Jaza buying")
+
+    out_of_stock = bool(line.get("out_of_stock"))
+    taken = _taken(line)
+    stock_taken = taken
+    qty_after = None
+    day = receipt.get("date")
+
+    if not out_of_stock and line.get("product_id") and line.get("variant_id"):
+        delta = qty - int(line["qty"])
+        if delta > 0:
+            added, qty_after = await stock.take_stock(
+                sid,
+                line["product_id"],
+                line["variant_id"],
+                delta,
+                name,
+                buying,
+                "receipt_edit",
+                rid,
+                day,
+            )
+            stock_taken = taken + added
+        elif delta < 0:
+            # Usirudishe stock zaidi ya iliyotolewa kwa mstari huu.
+            back = min(-delta, taken)
+            if back > 0:
+                qty_after = await stock.return_stock(
+                    sid,
+                    line["product_id"],
+                    line["variant_id"],
+                    back,
+                    name,
+                    buying,
+                    "receipt_edit",
+                    rid,
+                    day,
+                )
+            stock_taken = taken - back
+
+    items = list(receipt.get("items") or [])
+    updated = dict(line)
+    updated.update(
+        {
+            "name": name,
+            "qty": qty,
+            "price": price,
+            "discount": discount,
+            "buying": buying,
+            "stock_taken": stock_taken,
+        }
+    )
+    items[index] = updated
+    totals = _totals(items)
+
+    await db.receipts.update_one(
+        {"_id": rid, "shop_id": sid},
+        {"$set": {"items": items, "totals": totals, "updated_at": now()}},
+    )
+
+    if qty_after is not None:
+        await stock.check_stock(sid, name, qty_after)
+
+    return receipt_out(
+        {**receipt, "items": items, "totals": totals}, await db.shops.find_one({"_id": sid})
+    )
+
+
+@router.delete("/receipts/{receipt_id}/items/{item_id}")
+async def delete_receipt_item(receipt_id: str, item_id: str, sid=Depends(current_shop_id)):
+    rid, receipt = await _live_receipt(sid, receipt_id)
+    index, line = _find_item(receipt, item_id)
+    items = list(receipt.get("items") or [])
+    if len(items) <= 1:
+        raise HTTPException(400, "Bidhaa ya mwisho — futa risiti yote")
+
+    if not bool(line.get("out_of_stock")) and line.get("product_id") and line.get("variant_id"):
+        back = min(int(line["qty"]), _taken(line))
+        if back > 0:
+            await stock.return_stock(
+                sid,
+                line["product_id"],
+                line["variant_id"],
+                back,
+                line["name"],
+                int(line.get("buying", 0) or 0),
+                "receipt_item_delete",
+                rid,
+                receipt.get("date"),
+            )
+
+    items.pop(index)
+    totals = _totals(items)
+    await db.receipts.update_one(
+        {"_id": rid, "shop_id": sid},
+        {"$set": {"items": items, "totals": totals, "updated_at": now()}},
+    )
+
+    return receipt_out(
+        {**receipt, "items": items, "totals": totals}, await db.shops.find_one({"_id": sid})
+    )
+
+
+@router.patch("/receipts/{receipt_id}")
+async def update_receipt(receipt_id: str, body: ReceiptPatch, sid=Depends(current_shop_id)):
+    rid, receipt = await _live_receipt(sid, receipt_id)
+    updates: dict = {}
+
+    if body.customer is not None:
+        customer = dict(receipt.get("customer") or {})
+        customer.update(
+            {k: v for k, v in body.customer.model_dump(exclude_unset=True).items() if v is not None}
+        )
+        customer["name"] = str(customer.get("name") or "").strip()
+        customer["phone"] = str(customer.get("phone") or "").strip()
+        address = str(customer.get("address") or customer.get("location") or "").strip()[:120]
+        customer["address"] = address
+        customer["location"] = address
+        updates["customer"] = customer
+
+    if body.date is not None:
+        day = parse_day(body.date)
+        if day > today():
+            raise HTTPException(400, "Huwezi kuandika siku ijayo")
+        updates["date"] = day.isoformat()
+
+    if not updates:
+        return receipt_out(receipt, await db.shops.find_one({"_id": sid}))
+
+    updates["updated_at"] = now()
+    await db.receipts.update_one({"_id": rid, "shop_id": sid}, {"$set": updates})
+
+    return receipt_out(
+        {**receipt, **updates}, await db.shops.find_one({"_id": sid})
+    )
+
+
+edit_receipt_item.__doc__ = EDIT_ITEM_DOC
+delete_receipt_item.__doc__ = DELETE_ITEM_DOC
+update_receipt.__doc__ = PATCH_DOC

@@ -133,3 +133,29 @@ class ReceiptIn(BaseModel):
     customer: CustomerIn = Field(default_factory=CustomerIn)
     items: list[ReceiptItemIn] = Field(default_factory=list)
     client_id: str | None = ClientId
+
+
+class ReceiptItemEdit(BaseModel):
+    """Kubadilisha bidhaa moja iliyoandikwa kwenye risiti.
+
+    Fields zote ni hiari: kila field uliyoituma ndiyo inabadilika, iliyobaki
+    inabaki kama ilivyo. `qty` ikiongezeka stock inatolewa; ikipungua stock
+    inarudishwa.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    qty: int | None = None
+    price: int | None = None
+    discount: int | None = None
+    buying: int | None = None
+    name: str | None = None
+
+
+class ReceiptPatch(BaseModel):
+    """Kuhariri taarifa ya risiti (mteja) au kuihamisha tarehe nyingine."""
+
+    model_config = ConfigDict(extra="allow")
+
+    customer: CustomerIn | None = None
+    date: str | None = None

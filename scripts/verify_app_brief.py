@@ -104,6 +104,10 @@ def main() -> int:
         "POST /receipts": ("/receipts", "post"),
         "GET /receipts/{receipt_id}": ("/receipts/{receipt_id}", "get"),
         "GET /receipts/history": ("/receipts/history", "get"),
+        "PATCH /receipts/{receipt_id}": ("/receipts/{receipt_id}", "patch"),
+        "DELETE /receipts/{receipt_id}": ("/receipts/{receipt_id}", "delete"),
+        "PATCH /receipts/{receipt_id}/items/{item_id}": ("/receipts/{receipt_id}/items/{item_id}", "patch"),
+        "DELETE /receipts/{receipt_id}/items/{item_id}": ("/receipts/{receipt_id}/items/{item_id}", "delete"),
         "GET /reports/day/{date}": ("/reports/day/{date}", "get"),
         "GET /reports/week": ("/reports/week", "get"),
         "GET /reports/month": ("/reports/month", "get"),
@@ -140,6 +144,11 @@ def main() -> int:
     home = props(spec, ok_response(spec, "/home", "get"))
     check("HomeOut.day", "day" in home, str(home))
     check("HomeOut.summary/top/expenses", {"summary", "top", "expenses"} <= home, str(home))
+    check("HomeOut.date/today (kuswitch tarehe)", {"date", "today"} <= home, str(home))
+    home_params = {
+        p["name"] for p in spec["paths"]["/home"]["get"].get("parameters", [])
+    }
+    check("GET /home ina ?date=", "date" in home_params, str(home_params))
     home_schema = spec["components"]["schemas"][
         spec["paths"]["/home"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
     ]
@@ -254,7 +263,7 @@ def main() -> int:
     rc_item = props(spec, items_schema(spec, rc_schema["properties"]["items"]))
     check(
         "Receipt.items[] fields",
-        {"name", "category", "qty", "price", "discount", "amount"} <= rc_item,
+        {"id", "name", "category", "qty", "price", "discount", "amount"} <= rc_item,
         str(rc_item),
     )
     check(

@@ -320,8 +320,10 @@ async def test_home_screen_json(client, headers, shop):
     res = await client.get("/home", headers=headers)
     assert res.status_code == 200, res.text
     home = res.json()
-    assert set(home) == {"day", "summary", "top", "expenses"}
+    assert set(home) == {"day", "date", "today", "summary", "top", "expenses"}
     assert home["day"] == DAY2
+    assert home["date"] == DAY2
+    assert home["today"] == today().isoformat()
     assert home["summary"] == SUMMARY_20
     assert len(home["top"]) == 8
     first = dict(home["top"][0])
@@ -497,7 +499,8 @@ async def test_receipts_screen_json(client, headers, shop):
         ("Kanga za pwani", 18000),
     ]
     for item in one["items"]:
-        assert set(item) == {"name", "category", "qty", "price", "discount", "amount"}
+        assert set(item) == {"id", "name", "category", "qty", "price", "discount", "amount"}
+        assert item["id"]
     assert (one["gross"], one["discount"], one["paid"]) == (148000, 0, 148000)
     assert one["shop"] == {
         "name": "UMMU AYMAN OUTFITS",
@@ -571,6 +574,8 @@ async def test_reset_restores_stock_and_home(client, headers, shop):
     assert res.status_code == 200 and res.json() == {"ok": True}
     assert (await client.get("/home", headers=headers)).json() == {
         "day": None,
+        "date": None,
+        "today": today().isoformat(),
         "summary": None,
         "top": [],
         "expenses": [],

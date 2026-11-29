@@ -6,7 +6,7 @@ os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
 os.environ["DB_NAME"] = "ummu_ayman_test"
 os.environ["JWT_SECRET"] = "test-secret-ndefu-sana-kwa-majaribio"
 
-from datetime import date  # noqa: E402
+from datetime import date, timedelta  # noqa: E402
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
@@ -544,3 +544,143 @@ async def test_stock_shortfall_is_recorded(client, headers):
     assert sheet is not None
     assert sheet["lines"][0]["qty"] == 9
     assert sheet["lines"][0]["stock_taken"] == 6
+
+
+async def make_receipt(client, headers, alfurqan, oman=None, day=None, customer="Said Hamad"):
+    body = {
+        "customer": {"name": customer},
+        "items": [{"variant_id": alfurqan, "qty": 2, "price": 65000, "discount": 5000}],
+    }
+    if oman:
+        body["items"].append({"variant_id": oman, "qty": 1, "price": 22000, "discount": 0})
+    if day:
+        body["date"] = day
+    res = await client.post("/receipts", json=body, headers=headers)
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+async def test_edit_receipt_item_qty_and_price(client, headers):
+    """PATCH /receipts/{id}/items/{item} — kubadilisha bidhaa kwenye risiti."""
+    product, alfurqan, oman = await make_kanzu(client, headers)
+    receipt = await make_receipt(client, headers, alfurqan["id"], oman["id"])
+    assert await stock_qty(client, headers, product["id"], alfurqan["id"]) == 4
+
+    item_id = receipt["items"][0]["id"]
+    res = await client.patch(
+        f"/receipts/{receipt['id']}/items/{item_id}",
+        json={"qty": 3, "price": 60000},
+        headers=headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["items"][0]["id"] == item_id
+    assert body["items"][0]["qty"] == 3
+    assert body["items"][0]["amount"] == 3 * (60000 - 5000)
+    assert body["gross"] == 3 * 60000 + 22000
+    assert body["discount"] == 3 * 5000
+    assert body["paid"] == body["gross"] - body["discount"]
+    assert await stock_qty(client, headers, product["id"], alfurqan["id"]) == 3
+
+    # Kupunguza qty (kwa namba ya nafasi) hurudisha stock.
+    less = await client.patch(
+        f"/receipts/{receipt['id']}/items/0", json={"qty": 1}, headers=headers
+    )
+    assert less.status_code == 200, less.text
+    assert await stock_qty(client, headers, product["id"], alfurqan["id"]) == 5
+    listed = (await client.get("/receipts", headers=headers)).json()
+    assert listed["receipts"][0]["paid"] == (60000 - 5000) + 22000
+
+    bad = await client.patch(
+        f"/receipts/{receipt['id']}/items/0", json={"qty": 0}, headers=headers
+    )
+    assert bad.status_code == 422 and bad.json()["detail"] == "Jaza idadi"
+    missing = await client.patch(
+        f"/receipts/{receipt['id']}/items/9", json={"qty": 1}, headers=headers
+    )
+    assert missing.status_code == 404
+
+
+async def test_delete_receipt_item_returns_stock(client, headers):
+    """DELETE /receipts/{id}/items/{item} — kufuta bidhaa moja, risiti inabaki."""
+    product, alfurqan, oman = await make_kanzu(client, headers)
+    receipt = await make_receipt(client, headers, alfurqan["id"], oman["id"])
+    assert await stock_qty(client, headers, product["id"], oman["id"]) == 5
+
+    res = await client.delete(
+        f"/receipts/{receipt['id']}/items/{receipt['items'][1]['id']}", headers=headers
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert len(body["items"]) == 1
+    assert body["total_qty"] == 2
+    assert body["paid"] == 2 * (65000 - 5000)
+    assert await stock_qty(client, headers, product["id"], oman["id"]) == 6
+
+    last = await client.delete(f"/receipts/{receipt['id']}/items/0", headers=headers)
+    assert last.status_code == 400
+    assert last.json()["detail"] == "Bidhaa ya mwisho — futa risiti yote"
+
+    assert (await client.delete(f"/receipts/{receipt['id']}", headers=headers)).status_code == 200
+    blocked = await client.patch(
+        f"/receipts/{receipt['id']}/items/0", json={"qty": 1}, headers=headers
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()["detail"] == "Risiti imekwisha kufutwa"
+
+
+async def test_patch_receipt_customer_and_date(client, headers):
+    """PATCH /receipts/{id} — kubadilisha mteja au kuhamisha tarehe ya mauzo."""
+    _, alfurqan, _ = await make_kanzu(client, headers)
+    receipt = await make_receipt(client, headers, alfurqan["id"])
+    past = (today() - timedelta(days=2)).isoformat()
+
+    res = await client.patch(
+        f"/receipts/{receipt['id']}",
+        json={"customer": {"name": "Amina Hassan", "address": "Mwanza"}, "date": past},
+        headers=headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["customer"]["name"] == "Amina Hassan"
+    assert body["customer"]["address"] == "Mwanza"
+    assert body["customer"]["location"] == "Mwanza"
+    assert body["date"] == past
+    assert (await client.get("/receipts", headers=headers)).json()["count"] == 0
+    moved = (await client.get("/receipts", params={"date": past}, headers=headers)).json()
+    assert moved["count"] == 1 and moved["total"] == 120000
+
+    future = (today() + timedelta(days=1)).isoformat()
+    bad = await client.patch(
+        f"/receipts/{receipt['id']}", json={"date": future}, headers=headers
+    )
+    assert bad.status_code == 400 and bad.json()["detail"] == "Huwezi kuandika siku ijayo"
+
+
+async def test_home_can_show_past_date(client, headers):
+    """GET /home?date= — home page iweze ku-switch tarehe kama ukurasa wa mauzo."""
+    _, alfurqan, _ = await make_kanzu(client, headers)
+    past = (today() - timedelta(days=3)).isoformat()
+    await make_receipt(client, headers, alfurqan["id"], day=past)
+
+    res = await client.get("/home", params={"date": past}, headers=headers)
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["day"] == past and data["date"] == past
+    assert data["today"] == today().isoformat()
+    assert data["summary"]["sales"] == 120000
+    assert data["top"][0]["name"] == "Alfurqan Kanzu"
+    assert data["top"][0]["qty"] == 2
+
+    empty = (
+        await client.get(
+            "/home", params={"date": (today() - timedelta(days=1)).isoformat()}, headers=headers
+        )
+    ).json()
+    assert empty["summary"]["sales"] == 0 and empty["top"] == []
+
+    latest = (await client.get("/home", headers=headers)).json()
+    assert latest["day"] == past
+
+    bad = await client.get("/home", params={"date": "31-12-2026"}, headers=headers)
+    assert bad.status_code == 422 and bad.json()["detail"] == "Tarehe si sahihi"
