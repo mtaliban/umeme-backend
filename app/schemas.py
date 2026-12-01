@@ -152,6 +152,23 @@ class ReceiptItemEdit(BaseModel):
     name: str | None = None
 
 
+class ReceiptItemAdd(BaseModel):
+    """Kuongeza bidhaa MPYA kwenye risiti iliyoandikwa (namba haibadiliki).
+
+    `variant_id` ikiwa `None`, bidhaa iko nje ya stock — `name` inahitajika na
+    `buying` ni hiari (0 kama haijatumwa).
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    variant_id: str | None = None
+    name: str | None = None
+    qty: int = 1
+    price: int = 0
+    discount: int = 0
+    buying: int | None = None
+
+
 class ReceiptPatch(BaseModel):
     """Kuhariri taarifa ya risiti (mteja) au kuihamisha tarehe nyingine."""
 

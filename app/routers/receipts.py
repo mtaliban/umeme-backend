@@ -11,7 +11,7 @@ from pymongo.errors import DuplicateKeyError
 from ..auth import current_shop_id
 from ..config import settings
 from ..db import db
-from ..schemas import ReceiptIn, ReceiptItemEdit, ReceiptPatch
+from ..schemas import ReceiptIn, ReceiptItemAdd, ReceiptItemEdit, ReceiptPatch
 from ..services import notify, stock, tx
 from ..tz import DAY_NAMES, MONTH_SHORT, TZ, local_now, now, parse_day, today
 
@@ -549,6 +549,20 @@ risiti zinahesabiwa upya. Ukibakiza bidhaa moja tu, tumia
 Jibu: risiti iliyobaki (200); id mbovu/risiti isiyo yako → 404.
 """
 
+ADD_ITEM_DOC = """Kuongeza bidhaa MPYA kwenye risiti iliyoandikwa (mauzo).
+
+Body: `variant_id` + `qty` + `price` (+ `discount`) kwa bidhaa iliyo kwenye
+stock; `variant_id: null` + `name` (+ `buying`) kwa bidhaa nje ya stock.
+
+- Namba ya risiti (`number`) na tarehe (`date`) hazibadiliki.
+- Stock inapungua (`receipt_edit`); isipotosha → 400 "<jina>: zipo N tu".
+- Jumla za risiti (`total_qty`, `gross`, `discount`, `paid`) zinahesabiwa upya.
+- Risiti iliyofutwa → 400 "Risiti imekwisha kufutwa"; id mbovu → 404.
+
+Jibu: risiti kamili (200) — sawa na `GET /receipts/{id}`, `items[]` ikiwa na
+mstari mpya wenye `id` ya kutumia kwenye PATCH/DELETE ya bidhaa.
+"""
+
 PATCH_DOC = """Kuhariri taarifa ya risiti (mauzo) — mteja na/au tarehe.
 
 Body: `{"customer": {"name": ..., "phone": ..., "address": ...}}` na/au
@@ -686,6 +700,101 @@ async def delete_receipt_item(receipt_id: str, item_id: str, sid=Depends(current
     )
 
 
+@router.post("/receipts/{receipt_id}/items")
+async def add_receipt_item(
+    receipt_id: str, body: ReceiptItemAdd, sid=Depends(current_shop_id)
+):
+    rid, receipt = await _live_receipt(sid, receipt_id)
+
+    qty = int(body.qty)
+    price = int(body.price)
+    discount = int(body.discount or 0)
+    if qty < 1:
+        raise HTTPException(422, "Jaza idadi")
+    if price < 1:
+        raise HTTPException(422, "Jaza bei")
+    if discount < 0 or discount > price:
+        raise HTTPException(422, "Punguzo ni kubwa kuliko bei")
+
+    product = variant = None
+    if body.variant_id:
+        product, variant = await stock.find_variant(sid, body.variant_id)
+
+    name = (body.name or "").strip() or str((variant or {}).get("name") or "")
+    if not name:
+        raise HTTPException(422, "Chagua au andika bidhaa")
+
+    buying = (
+        int(body.buying)
+        if body.buying is not None
+        else int((variant or {}).get("buying", 0) or 0)
+    )
+    if buying < 0:
+        raise HTTPException(422, "Jaza buying")
+
+    line_id = str(ObjectId())
+    stock_taken = 0
+    qty_after = None
+    day = receipt.get("date")
+
+    if variant is not None:
+        # Punguza stock kwa mstari mzima; isipotosha, risiti haibadiliki.
+        res = await db.products.update_one(
+            {
+                "_id": product["_id"],
+                "shop_id": sid,
+                "variants": {"$elemMatch": {"_id": variant["_id"], "qty": {"$gte": qty}}},
+            },
+            {"$inc": {"variants.$.qty": -qty}, "$set": {"updated_at": now()}},
+        )
+        if res.modified_count == 0:
+            zipo = max(0, int(variant.get("qty", 0) or 0))
+            raise HTTPException(400, f"{name}: zipo {zipo} tu")
+        stock_taken = qty
+        qty_after = await stock.variant_qty(sid, product["_id"], variant["_id"])
+        await stock.log_movement(
+            sid,
+            product["_id"],
+            variant["_id"],
+            name,
+            -qty,
+            qty_after,
+            buying,
+            "receipt_edit",
+            line_id,
+            day,
+        )
+
+    item = {
+        "line_id": line_id,
+        "product_id": product["_id"] if product else None,
+        "variant_id": variant["_id"] if variant else None,
+        "name": name,
+        # Jina la bidhaa kuu (mfano "Abaya"), si la aina.
+        "category": str(product["name"]) if product else name,
+        "qty": qty,
+        "price": price,
+        "discount": discount,
+        "buying": buying,
+        "out_of_stock": variant is None,
+        "stock_taken": stock_taken,
+    }
+    items = list(receipt.get("items") or []) + [item]
+    totals = _totals(items)
+
+    await db.receipts.update_one(
+        {"_id": rid, "shop_id": sid},
+        {"$push": {"items": item}, "$set": {"totals": totals, "updated_at": now()}},
+    )
+
+    if qty_after is not None:
+        await stock.check_stock(sid, name, qty_after)
+
+    return receipt_out(
+        {**receipt, "items": items, "totals": totals}, await db.shops.find_one({"_id": sid})
+    )
+
+
 @router.patch("/receipts/{receipt_id}")
 async def update_receipt(receipt_id: str, body: ReceiptPatch, sid=Depends(current_shop_id)):
     rid, receipt = await _live_receipt(sid, receipt_id)
@@ -720,6 +829,7 @@ async def update_receipt(receipt_id: str, body: ReceiptPatch, sid=Depends(curren
     )
 
 
+add_receipt_item.__doc__ = ADD_ITEM_DOC
 edit_receipt_item.__doc__ = EDIT_ITEM_DOC
 delete_receipt_item.__doc__ = DELETE_ITEM_DOC
 update_receipt.__doc__ = PATCH_DOC

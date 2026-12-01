@@ -368,3 +368,138 @@ async def test_future_date_400(client, headers):
     )
     assert res.status_code == 400
     assert res.json()["detail"] == "Huwezi kuandika siku ijayo"
+
+
+# ── Kuongeza bidhaa kwenye risiti iliyoandikwa ──────────────────────────────
+
+
+async def test_add_item_keeps_number_and_date(client, headers):
+    abaya = await add_stock("Abaya nyeusi", 5, 7000, 11000)
+    created = (
+        await received(
+            client, headers, DAY, [{"variant_id": abaya, "qty": 1, "price": 11000, "discount": 0}]
+        )
+    ).json()
+
+    res = await client.post(
+        f"/receipts/{created['id']}/items",
+        json={"variant_id": abaya, "qty": 2, "price": 11000, "discount": 1000},
+        headers=headers,
+    )
+    assert res.status_code == 200, res.text
+    receipt = res.json()
+
+    # Namba na tarehe hazibadiliki; jumla zinahesabiwa upya.
+    assert receipt["id"] == created["id"]
+    assert receipt["number"] == "0001"
+    assert receipt["date"] == DAY
+    assert receipt["total_qty"] == 3
+    assert receipt["gross"] == 33000
+    assert receipt["discount"] == 2000
+    assert receipt["paid"] == 31000
+
+    line = receipt["items"][-1]
+    assert line["id"]
+    assert line["name"] == "Abaya nyeusi"
+    assert line["category"] == "Abaya nyeusi"
+    assert line["qty"] == 2
+    assert line["amount"] == 20000
+
+    assert await qty_of(abaya) == 2
+    movement = await db.stock_movements.find_one({"reason": "receipt_edit"})
+    assert movement["delta"] == -2
+    assert movement["qty_after"] == 2
+
+    fetched = (await client.get(f"/receipts/{created['id']}", headers=headers)).json()
+    assert fetched == receipt
+
+    # `items[].id` ya mstari mpya inafanya kazi kwa PATCH na DELETE.
+    patched = await client.patch(
+        f"/receipts/{created['id']}/items/{line['id']}", json={"qty": 1}, headers=headers
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["paid"] == 21000
+
+    deleted = await client.delete(
+        f"/receipts/{created['id']}/items/{line['id']}", headers=headers
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["paid"] == 11000
+    assert await qty_of(abaya) == 4
+
+
+async def test_add_item_beyond_stock_400(client, headers):
+    abaya = await add_stock("Abaya nyeusi", 2, 7000, 11000)
+    created = (
+        await received(
+            client, headers, DAY, [{"variant_id": abaya, "qty": 1, "price": 11000, "discount": 0}]
+        )
+    ).json()
+
+    res = await client.post(
+        f"/receipts/{created['id']}/items",
+        json={"variant_id": abaya, "qty": 5, "price": 11000},
+        headers=headers,
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Abaya nyeusi: zipo 1 tu"
+
+    assert await qty_of(abaya) == 1
+    assert await db.stock_movements.count_documents({"reason": "receipt_edit"}) == 0
+    unchanged = (await client.get(f"/receipts/{created['id']}", headers=headers)).json()
+    assert unchanged["total_qty"] == 1
+    assert unchanged["paid"] == 11000
+
+
+async def test_add_item_off_stock(client, headers):
+    abaya = await add_stock("Abaya nyeusi", 5, 7000, 11000)
+    created = (
+        await received(
+            client, headers, DAY, [{"variant_id": abaya, "qty": 1, "price": 11000, "discount": 0}]
+        )
+    ).json()
+
+    res = await client.post(
+        f"/receipts/{created['id']}/items",
+        json={
+            "variant_id": None,
+            "name": "Mafuta ya nazi",
+            "qty": 1,
+            "price": 5000,
+            "buying": 3000,
+        },
+        headers=headers,
+    )
+    assert res.status_code == 200, res.text
+    receipt = res.json()
+    assert receipt["paid"] == 16000
+    assert receipt["items"][-1]["category"] == "Mafuta ya nazi"
+    assert receipt["items"][-1]["name"] == "Mafuta ya nazi"
+    # Nje ya stock haigusi stock na haileti stock_movements.
+    assert await db.stock_movements.count_documents({"reason": "receipt_edit"}) == 0
+
+
+async def test_add_item_cancelled_receipt_400(client, headers):
+    abaya = await add_stock("Abaya nyeusi", 5, 7000, 11000)
+    created = (
+        await received(
+            client, headers, DAY, [{"variant_id": abaya, "qty": 1, "price": 11000, "discount": 0}]
+        )
+    ).json()
+    cancelled = await client.post(f"/receipts/{created['id']}/cancel", headers=headers)
+    assert cancelled.status_code == 200, cancelled.text
+
+    res = await client.post(
+        f"/receipts/{created['id']}/items",
+        json={"name": "Test", "qty": 1, "price": 1000},
+        headers=headers,
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Risiti imekwisha kufutwa"
+    assert await qty_of(abaya) == 5
+
+
+async def test_openapi_has_add_item_route(client):
+    paths = (await client.get("/openapi.json")).json()["paths"]
+    assert "post" in paths["/receipts/{receipt_id}/items"]
+
